@@ -65,9 +65,7 @@ def _rank_bottleneck(
 
 
 def _watch_run_to_completion(fork: str, run_id: int) -> str:
-    """Block until terminal state. Returns conclusion string. Never raises;
-    any failure to read the conclusion surfaces as 'unknown', which the
-    caller treats as a non-success terminal state."""
+    """Poll until terminal state. Returns the conclusion string, or 'unknown' on timeout or parse failure."""
     try:
         subprocess.run(
             ["gh", "run", "watch", str(run_id), "--repo", fork,
@@ -157,7 +155,6 @@ def run_fork_experiment(
         _git(repo_dir, "reset", "--hard", f"upstream/{default_branch}")
         _git(repo_dir, "push", "origin", default_branch, "--force")
 
-        # PR branch : cache change only
         _git(repo_dir, "checkout", "-b", pr_branch)
         (repo_dir / proposal.workflow_file).write_text(proposal.patched_yaml)
         _git(repo_dir, "add", proposal.workflow_file)
@@ -168,7 +165,6 @@ def run_fork_experiment(
         push_sha = _git(repo_dir, "rev-parse", "HEAD").strip()
         _git(repo_dir, "push", "-u", "origin", pr_branch)
 
-        # Experiment branch : cache + workflow_dispatch
         _git(repo_dir, "checkout", default_branch)
         _git(repo_dir, "checkout", "-b", exp_branch)
         (repo_dir / proposal.workflow_file).write_text(proposal.experiment_yaml)
@@ -181,7 +177,7 @@ def run_fork_experiment(
         if repo_dir.exists():
             shutil.rmtree(repo_dir, ignore_errors=True)
 
-    # Trigger sequentially: cold then warm.
+    # Cold run must complete before warm runs so the cache is populated on first use.
     cold_run_id = _trigger_workflow_dispatch(fork, proposal.workflow_file, exp_branch)
     cold_conclusion = _watch_run_to_completion(fork, cold_run_id)
     if cold_conclusion != "success":
@@ -199,7 +195,7 @@ def run_fork_experiment(
             )
         after_run_ids.append(rid)
 
-    # After-measurement: aggregate across the matrix using normalized job names.
+    # Aggregate across matrix shards so 'test (18)' and 'test (20)' fall in the same bucket.
     after_durations: list[float] = []
     for rid in after_run_ids:
         for job in get_run_step_timings_impl(fork, rid):

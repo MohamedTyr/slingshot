@@ -1,4 +1,4 @@
-"""ruamel.yaml round-trip patch insertion. Preserves comments, order, anchors."""
+"""ruamel.yaml round-trip patch insertion."""
 import difflib
 from io import StringIO
 from typing import Any
@@ -51,8 +51,7 @@ def _insert_cache_step(data: Any, finding: CacheFinding) -> dict:
             with_block["cache"] = finding.detected_ecosystem
         else:
             continue  # already has cache, look at next step
-        # Unwrap CommentedMap to plain dict at every level so downstream consumers
-        # (e.g. the commit message builder) can do .get('with', {}).get('cache').
+        # Unwrap CommentedMap so callers get a plain dict regardless of ruamel.yaml internals.
         return {
             "name": step.get("name"),
             "uses": step.get("uses"),
@@ -91,7 +90,6 @@ def _ensure_workflow_dispatch(data: Any) -> None:
 
 
 def propose_cache_patch(original_yaml: str, finding: CacheFinding) -> PatchProposal:
-    # PR YAML : cache change only
     y1 = _yaml()
     data_pr = y1.load(original_yaml)
     inserted = _insert_cache_step(data_pr, finding)
@@ -99,7 +97,6 @@ def propose_cache_patch(original_yaml: str, finding: CacheFinding) -> PatchPropo
     y1.dump(data_pr, buf_pr)
     pr_yaml = buf_pr.getvalue()
 
-    # Experiment YAML : cache + workflow_dispatch
     y2 = _yaml()
     data_exp = y2.load(original_yaml)
     _insert_cache_step(data_exp, finding)

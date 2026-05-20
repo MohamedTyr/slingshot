@@ -20,7 +20,7 @@ mcp = FastMCP("slingshot-diag")
 
 @mcp.tool()
 def scan_workflow(repo: str, workflow_file: str) -> dict[str, Any]:
-    """Deep-scan a repo's workflow. Returns cache findings, on: triggers, recent run summaries."""
+    """Scan a repo's workflow for missing cache actions. Returns findings, on: triggers, and recent run summaries."""
     gh_tools.validate_repo(repo)
     gh_tools.validate_workflow_path(workflow_file)
     yaml_text = gh_tools.fetch_workflow_yaml_impl(repo, workflow_file)
@@ -38,7 +38,7 @@ def scan_workflow(repo: str, workflow_file: str) -> dict[str, Any]:
 
 @mcp.tool()
 def explain_step_timings(repo: str, run_id: int) -> dict[str, Any]:
-    """Per-step timings for one run. Useful for follow-up questions like 'what was slow?'"""
+    """Per-step timings for one workflow run."""
     gh_tools.validate_repo(repo)
     if not isinstance(run_id, int) or run_id <= 0:
         raise ValueError(f"run_id must be a positive integer, got {run_id!r}")

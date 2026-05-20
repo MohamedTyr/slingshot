@@ -1,8 +1,4 @@
-"""Cache-missing heuristic + actionlint validation.
-
-The only custom detection code in the project. actionlint validates YAML correctness;
-this heuristic detects the optimization opportunity.
-"""
+"""Cache-missing heuristic + actionlint validation."""
 import json
 import re
 import subprocess
