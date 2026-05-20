@@ -50,7 +50,7 @@ def main():
         y.preserve_quotes = True
         y.width = 4096
         data = y.load(wf_file.read_text())
-        # YAML 1.1: bare `on:` parses as True.
+        # YAML 1.1: bare `on:` parses as boolean True (not the string "on"). Check both keys.
         on_key = "on" if "on" in data else (True if True in data else "on")
         on = data.get(on_key)
         if on is None:

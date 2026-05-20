@@ -1,8 +1,7 @@
 """End-to-end agent test with TestModel.
 
 Validates the full agent loop: tool registration, types, decision flow.
-No live LLM, no live GitHub. The model auto-calls each tool once and produces
-a final structured output.
+No live LLM, no live GitHub.
 """
 import asyncio
 from datetime import datetime, timezone

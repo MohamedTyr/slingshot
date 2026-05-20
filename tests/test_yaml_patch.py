@@ -116,7 +116,7 @@ jobs:
     assert len(steps) == 3  # no new step inserted
     assert steps[1]["with"]["cache"] == "npm"
     assert "${{ matrix.node-version }}" in str(steps[1]["with"]["node-version"])
-    # The returned inserted_step has plain-dict 'with' so the commit message builder works.
+    # inserted_step uses a plain dict, not a CommentedMap, so callers can serialize it.
     assert proposal.inserted_step.get("with", {}).get("cache") == "npm"
 
 

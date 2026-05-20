@@ -1,6 +1,6 @@
-# IMPLEMENTATION — Slingshot
+# IMPLEMENTATION
 
-> Self-contained technical plan, end-to-end. Implements the [PRD](./PRD.md) on the [STACK](./STACK.md). A capable engineer using Claude Code aggressively should execute this in four days, starting from an empty directory.
+> Self-contained technical plan, end-to-end. Implements the [PRD](./PRD.md) on the [STACK](./STACK.md). A capable engineer should be able to execute this in four days, starting from an empty directory.
 
 Binding philosophy throughout: **never reinvent the wheel.** If a battle-tested tool exists, we use it.
 
@@ -25,7 +25,7 @@ Local machine:
 - `uv` (`curl -LsSf https://astral.sh/uv/install.sh | sh`)
 - `gh` CLI (`brew install gh` / `apt install gh`) authenticated:
   - `gh auth login` (scopes: `repo`, `workflow`)
-  - `gh auth setup-git` — **mandatory.** Configures the credential helper so `git push` to forks over HTTPS works. Skipping this is the #1 silent Day-3 killer.
+  - `gh auth setup-git`, **mandatory.** Configures the credential helper so `git push` to forks over HTTPS works. Skipping this is the #1 silent Day-3 killer.
 - `actionlint` binary on PATH (`brew install actionlint` / `go install github.com/rhysd/actionlint/cmd/actionlint@latest`)
 - One model API key, by env var:
   - `ANTHROPIC_API_KEY` (default orchestrator), or
@@ -87,7 +87,7 @@ slingshot/
 │       ├── lint.py          # cache-missing heuristic + actionlint validation
 │       └── experiment.py    # run_fork_experiment macro tool
 ├── scripts/
-│   └── dry_run_fork.py      # Day-0.5 manual validation — no agent, no abstractions
+│   └── dry_run_fork.py      # Day-0.5 manual validation, no agent, no abstractions
 ├── tests/
 │   ├── test_yaml_patch.py
 │   └── test_lint.py
@@ -111,7 +111,7 @@ slingshot/
 
 ---
 
-## 4. Models — `slingshot/models.py`
+## 4. Models (`slingshot/models.py`)
 
 Every tool returns a Pydantic model. The agent never sees a raw dict.
 
@@ -237,7 +237,7 @@ def list_workflow_runs_impl(
     repo: str, workflow_file: str, n: int = 10,
     branch: str | None = None, status: str | None = None,
 ) -> RunHistory:
-    """List runs. Status-agnostic by default — caller filters."""
+    """List runs. Status-agnostic by default; caller filters."""
     wf_name = workflow_file.split("/")[-1]
     qs = f"?per_page={n}"
     if branch:
@@ -290,7 +290,7 @@ def fetch_workflow_yaml_impl(repo: str, path: str, ref: str | None = None) -> st
     return base64.b64decode(b64).decode("utf-8")
 
 def fork_repo_impl(repo: str) -> str:
-    """Fork (idempotent — gh repo fork no-ops if fork exists). Returns 'user/repo'."""
+    """Fork (idempotent). gh repo fork no-ops if the fork already exists. Returns 'user/repo'."""
     try:
         _gh("repo", "fork", repo, "--clone=false")
     except RuntimeError as e:
@@ -337,7 +337,7 @@ def actionlint_validate(yaml_text: str) -> list[str]:
     )
     # actionlint exits non-zero on errors but writes JSON to stdout. A non-zero exit
     # with EMPTY stdout means actionlint itself crashed (binary missing, bad flag, IO
-    # error) — surface as a hard error rather than pretending the YAML is valid.
+    # error), surface as a hard error rather than pretending the YAML is valid.
     if proc.returncode != 0 and not proc.stdout.strip():
         return [f"actionlint crashed: {proc.stderr.strip()[:200]}"]
     if not proc.stdout.strip():
@@ -474,14 +474,14 @@ def _ensure_workflow_dispatch(data) -> None:
             on["workflow_dispatch"] = CommentedMap()
 
 def propose_cache_patch(original_yaml: str, finding: CacheFinding) -> PatchProposal:
-    # 1) PR YAML — cache change only, what we'll open the PR with.
+    # 1) PR YAML, cache change only, what we'll open the PR with.
     y1 = _yaml()
     data_pr = y1.load(original_yaml)
     inserted = _insert_cache_step(data_pr, finding)
     buf_pr = StringIO(); y1.dump(data_pr, buf_pr)
     pr_yaml = buf_pr.getvalue()
 
-    # 2) Experiment YAML — same cache change PLUS workflow_dispatch injection
+    # 2) Experiment YAML, same cache change PLUS workflow_dispatch injection
     # so we control the trigger on the fork. Never opened upstream.
     y2 = _yaml()
     data_exp = y2.load(original_yaml)
@@ -609,16 +609,16 @@ def run_fork_experiment(
 
     with tempfile.TemporaryDirectory() as td:
         repo_dir = Path(td) / "repo"
-        # gh repo clone uses gh's credential helper — auth works.
+        # gh repo clone uses gh's credential helper, auth works.
         _gh("repo", "clone", fork, str(repo_dir))
-        # Sync fork to upstream HEAD — avoids stale-fork bug.
+        # Sync fork to upstream HEAD, avoids stale-fork bug.
         _git(repo_dir, "remote", "add", "upstream", f"https://github.com/{repo}.git")
         _git(repo_dir, "fetch", "upstream", default_branch)
         _git(repo_dir, "checkout", default_branch)
         _git(repo_dir, "reset", "--hard", f"upstream/{default_branch}")
         _git(repo_dir, "push", "origin", default_branch, "--force")
 
-        # PR branch — cache change only
+        # PR branch, cache change only
         _git(repo_dir, "checkout", "-b", pr_branch)
         (repo_dir / proposal.workflow_file).write_text(proposal.patched_yaml)
         _git(repo_dir, "add", proposal.workflow_file)
@@ -629,7 +629,7 @@ def run_fork_experiment(
         push_sha = _git(repo_dir, "rev-parse", "HEAD").strip()
         _git(repo_dir, "push", "-u", "origin", pr_branch)
 
-        # Experiment branch — cache + workflow_dispatch injection (fork-only)
+        # Experiment branch, cache + workflow_dispatch injection (fork-only)
         _git(repo_dir, "checkout", default_branch)
         _git(repo_dir, "checkout", "-b", exp_branch)
         (repo_dir / proposal.workflow_file).write_text(proposal.experiment_yaml)
@@ -641,7 +641,7 @@ def run_fork_experiment(
 
     # Trigger runs deterministically via workflow_dispatch on the experiment branch.
     # Run 1 is cold cache, Runs 2..N+1 are warm. We sequence to preserve the distinction.
-    # Any run ending in non-success surfaces as fork_ci_failed — the agent then
+    # Any run ending in non-success surfaces as fork_ci_failed, the agent then
     # declines with that structured reason (rather than masking it as a measurement).
     cold_run_id = _trigger_workflow_dispatch(fork, proposal.workflow_file, exp_branch)
     cold_conclusion = _watch_run_to_completion(fork, cold_run_id)
@@ -697,15 +697,15 @@ def run_fork_experiment(
 ```
 
 **Why this design is robust:**
-- **Deterministic trigger.** `workflow_dispatch` always fires on the named branch — independent of upstream's `push:` or `pull_request:` triggers, `branches:` lists, and `paths:` filters.
+- **Deterministic trigger.** `workflow_dispatch` always fires on the named branch, independent of upstream's `push:` or `pull_request:` triggers, `branches:` lists, and `paths:` filters.
 - **Sequential cold→warm.** `_watch_run_to_completion` blocks until each run finishes before the next is triggered, preserving the cold/warm cache semantics.
 - **No contamination upstream.** The `workflow_dispatch:` injection lives only on `exp_branch`. The `pr_branch` opened upstream contains only the cache change.
-- **`gh repo clone`** uses the gh credential helper — no HTTPS auth landmine.
-- **Fork sync** via `git fetch upstream && git reset --hard` — eliminates stale-fork bug on re-runs.
+- **`gh repo clone`** uses the gh credential helper, no HTTPS auth landmine.
+- **Fork sync** via `git fetch upstream && git reset --hard`, eliminates stale-fork bug on re-runs.
 
 ---
 
-## 6. Memory — `slingshot/memory.py`
+## 6. Memory (`slingshot/memory.py`)
 
 JSON-file backed, per repo.
 
@@ -757,7 +757,7 @@ def all_declines() -> list[dict]:
 
 ---
 
-## 7. Budget — `slingshot/budget.py`
+## 7. Budget (`slingshot/budget.py`)
 
 ```python
 from pydantic_ai.usage import UsageLimits
@@ -773,7 +773,7 @@ DEFAULT_LIMITS = UsageLimits(
 
 ---
 
-## 8. Agent — `slingshot/agent.py`
+## 8. Agent, `slingshot/agent.py`
 
 ```python
 import os
@@ -806,13 +806,13 @@ Hard rules:
 - The final output is always an AgentVerdict.
 
 Decision flow:
-1. lint_workflow — get cache findings, on: triggers, paths filter, actionlint errors.
+1. lint_workflow, get cache findings, on: triggers, paths filter, actionlint errors.
 2. If actionlint_errors non-empty: decline kind='actionlint_errors'.
 3. If no findings: decline kind='no_cache_missing'.
 4. If has_paths_filter and not declares_workflow_dispatch: decline 'paths_filter_restrictive'.
 5. Rank findings by bottleneck duration (use list_recent_workflow_runs + get_run_step_timings).
 6. propose_patch on the slowest finding. If propose_patch fails actionlint post-validation,
-   raise ModelRetry — try the next finding or decline 'unfamiliar_shape'.
+   raise ModelRetry, try the next finding or decline 'unfamiliar_shape'.
 7. run_fork_experiment. If variance_ok=False, decline 'high_variance'.
 8. open_draft_pr with a body containing the per-step delta table grounded in real run IDs.
 """
@@ -924,7 +924,7 @@ async def record_decline(ctx: RunContext[Deps], kind: str, detail: str) -> None:
 
 ---
 
-## 9. CLI — `slingshot/cli.py`
+## 9. CLI, `slingshot/cli.py`
 
 ```python
 import asyncio
@@ -963,7 +963,7 @@ def run(
         if verdict.pr_link:
             typer.echo(f"PR: {verdict.pr_link.url}")
         if verdict.decline:
-            typer.echo(f"Declined: {verdict.decline.kind} — {verdict.decline.detail}")
+            typer.echo(f"Declined: {verdict.decline.kind}, {verdict.decline.detail}")
         typer.echo(f"Tokens: total={usage.total_tokens}, requests={usage.requests}")
         memory.append(repo, "run_complete", {
             "action": verdict.action,
@@ -987,7 +987,7 @@ def report() -> None:
 
 ---
 
-## 10. Render — `slingshot/render.py`
+## 10. Render, `slingshot/render.py`
 
 Generates README sections from real data. Single source of truth: `repros/` JSON files and `evals/results.json`. The README is **not hand-written prose**.
 
@@ -1009,7 +1009,7 @@ A four-day study of [StarSling](https://starsling.dev)'s self-driving CI pattern
 **How it decided:** {how_decided}
 
 The PR is linked below. The maintainer reviews and merges. Methodology, limitations,
-and decline log are all generated from real data — no hand-written prose.
+and decline log are all generated from real data, no hand-written prose.
 """
 
 def _latest_observation(kind: str) -> tuple[str, dict] | None:
@@ -1102,9 +1102,9 @@ def write_readme() -> None:
 
 ---
 
-## 11. MCP server — `slingshot/mcp_server.py`
+## 11. MCP server, `slingshot/mcp_server.py`
 
-Diagnostic-only surface. Uses the official `mcp` Python SDK directly — no agent wrapping. A maintainer installs this once, then asks Claude Code or Cursor "is my CI slow and why" against any repo.
+Diagnostic-only surface. Uses the official `mcp` Python SDK directly, no agent wrapping. A maintainer installs this once, then asks Claude Code or Cursor "is my CI slow and why" against any repo.
 
 ```python
 """Slingshot diagnostic MCP server.
@@ -1156,13 +1156,13 @@ claude mcp add slingshot -- slingshot-mcp
 
 ---
 
-## 12. Eval harness — `evals/`
+## 12. Eval harness, `evals/`
 
 Fixtures vendored as local YAML files. The harness never makes a GitHub API call. Symmetric grading: positive findings AND correct declines both count.
 
-`evals/fixtures/manifest.json` — three fixtures, two positive (npm + pnpm) plus one negative.
+`evals/fixtures/manifest.json`, three fixtures, two positive (npm + pnpm) plus one negative.
 Three demonstrate symmetric grading and the harness pattern without becoming a Day-1 time sink;
-the suite is designed to grow to 10–20 fixtures in the Out-of-scope parking lot.
+the suite is designed to grow to 10-20 fixtures in the Out-of-scope parking lot.
 
 ```json
 [
@@ -1214,7 +1214,7 @@ if __name__ == "__main__":
 
 ---
 
-## 13. Tests — `tests/`
+## 13. Tests, `tests/`
 
 `tests/test_yaml_patch.py` covers:
 - Plain Node workflow with `actions/checkout` + `npm ci`: setup-node inserted at index 1.
@@ -1229,14 +1229,14 @@ if __name__ == "__main__":
 - Does NOT detect when `actions/setup-node@v4` `cache: 'npm'` precedes the install.
 - Does NOT detect when `actions/cache@v4` is in the job.
 - Handles a job with no `steps:` key gracefully.
-- Multiple jobs — flags each, ranking happens in `_rank_bottleneck`, not in lint.
+- Multiple jobs, flags each, ranking happens in `_rank_bottleneck`, not in lint.
 - `paths:` filter and `workflow_dispatch:` parsing in `_parse_on_triggers`.
 
 Run: `uv run pytest -q`.
 
 ---
 
-## 14. Day 0.5 — `scripts/dry_run_fork.py`
+## 14. Day 0.5, `scripts/dry_run_fork.py`
 
 **Non-negotiable.** Before any agent code is written, this script exercises the full fork experiment loop manually on the chosen target repo. No agent, no Pydantic models. If it doesn't return real timings under 15 minutes, the repo is rejected.
 
@@ -1336,15 +1336,15 @@ If this script returns OK on the chosen repo, **all of the Day-3 surprises are a
 
 ## 15. Four-day plan
 
-### Day 0 (the evening before Day 1) — choose target
+### Day 0 (the evening before Day 1), choose target
 
 Pick a target repo by hand (see open question §17). Confirm: public, Node-ecosystem, `npm`/`pnpm`/`yarn install` step with no cache, default branch CI succeeds in the last 10 runs.
 
-### Day 0.5 (same evening) — `scripts/dry_run_fork.py`
+### Day 0.5 (same evening), `scripts/dry_run_fork.py`
 
 Run the script against the chosen repo. If it doesn't return OK in 15 minutes, pick another. **Non-negotiable.**
 
-### Day 1 — scaffold
+### Day 1, scaffold
 
 ```bash
 mkdir slingshot && cd slingshot
@@ -1359,17 +1359,17 @@ Deliverables EOD 1:
 - **3** eval fixtures vendored locally in `evals/fixtures/` (2 positive, 1 negative).
 - `evals/run_evals.py` runs, reports 3/3 passing.
 
-(`slingshot/render.py` is deferred to Day 4 — it only matters once `repros/` has real data.)
+(`slingshot/render.py` is deferred to Day 4, it only matters once `repros/` has real data.)
 
-### Day 2 — agent
+### Day 2, agent
 
 Deliverables EOD 2:
 - `agent.py` complete; all tools registered; `output_type=AgentVerdict` enforced.
 - `cli.py` runs `slingshot run --help` cleanly.
-- End-to-end dry run on the chosen repo with `run_fork_experiment` short-circuited to return a hardcoded `ExperimentResult` — proves the agent picks the right workflow, lints, proposes a valid patched YAML, and composes a PR body.
+- End-to-end dry run on the chosen repo with `run_fork_experiment` short-circuited to return a hardcoded `ExperimentResult`, proves the agent picks the right workflow, lints, proposes a valid patched YAML, and composes a PR body.
 - Token usage instrumented and printed.
 
-### Day 3 — close the loop
+### Day 3, close the loop
 
 Deliverables EOD 3:
 - `run_fork_experiment` fully implemented and exercised against the real fork.
@@ -1378,7 +1378,7 @@ Deliverables EOD 3:
 - Eval suite re-run; pass rate unchanged.
 - `slingshot report` regenerates README with the live PR link above the fold.
 
-### Day 4 — polish + MCP
+### Day 4, polish + MCP
 
 Deliverables EOD 4:
 - `slingshot/render.py` written; `slingshot report` regenerates README from `repros/` + `evals/results.json` with the live PR link above the fold.
@@ -1386,7 +1386,7 @@ Deliverables EOD 4:
 - Short demo Loom (2 minutes max).
 - Stretch: second repo for repeatability, OR one upstream-merged-historical fallback for a high-recognition repo.
 
-If Day 3 absorbed slippage, MCP wrapper is the first cut (render.py stays — it materializes the PRD success criteria 3 & 4).
+If Day 3 absorbed slippage, MCP wrapper is the first cut (render.py stays, it materializes the PRD success criteria 3 & 4).
 
 ---
 
@@ -1441,7 +1441,7 @@ Plus the cost & latency budget footer in every PR.
 
 ---
 
-## 18. Open question — choosing the target repo
+## 18. Open question, choosing the target repo
 
 The target is filled in on Day 0. Selection criteria, in order:
 
