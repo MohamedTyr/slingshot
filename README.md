@@ -1,37 +1,88 @@
 # Slingshot
 
-A four-day study of [StarSling](https://starsling.dev)'s self-driving CI pattern.
+An agent that scans a GitHub repository's Actions workflows, locates a missing dependency cache, and proposes a patch on a fork branch.
 
-**What it did:** Opened a draft PR adding install caching to job `test`, measured 38.31x speedup on step `Run npm install`.
+![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)
+![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
+![Powered by PydanticAI](https://img.shields.io/badge/powered%20by-PydanticAI-orange.svg)
 
-**Which repo:** [`sindresorhus/cli-spinners`](https://github.com/sindresorhus/cli-spinners)
+## What it does
 
-**How it decided:** Ranked steps by mean duration across the last 10 successful runs, checked the job for any `actions/cache` or `setup-*` with `cache:`, patched on a fork branch with `workflow_dispatch:` injection, and measured the warm-run median (cold-cache run discarded) vs the baseline. Timings measured in a local container, not on GH-hosted ubuntu-latest. Speedup ratio is representative; absolute seconds reflect the host network.
+- Focuses on a single optimization class: missing `actions/cache` (or ecosystem-native cache) on dependency install steps.
+- Detects the candidate job, drafts a YAML patch that preserves comments and ordering, and runs it on a fork branch before proposing anything upstream.
+- Opens a draft pull request against the source repository so a maintainer can review the change.
+- Is model-agnostic. PydanticAI mediates the model layer, so switching providers is one environment variable.
+- Ships with an MCP server that exposes the scan and timing tools to editors like Claude Code or Cursor.
 
-The PR is linked below. The maintainer reviews and merges. Methodology, limitations,
-and decline log are all generated from real data, no hand-written prose.
+## How it works
 
-## The PR
+```mermaid
+flowchart LR
+    CLI[slingshot run] --> Agent[PydanticAI Agent]
+    Agent --> Lint[lint_workflow]
+    Agent --> Runs[list_recent_workflow_runs]
+    Agent --> Timings[get_run_step_timings]
+    Agent --> Patch[propose_patch]
+    Agent --> Exp[run_fork_experiment]
+    Agent --> PR[open_draft_pr]
+    Patch --> Fork[(Fork branch)]
+    Exp --> Fork
+    PR --> Upstream[(Upstream draft PR)]
+```
 
-[https://github.com/sindresorhus/cli-spinners/compare/main...MohamedTyr:slingshot/cache-3ed5c9e4?expand=1](https://github.com/sindresorhus/cli-spinners/compare/main...MohamedTyr:slingshot/cache-3ed5c9e4?expand=1)
+The CLI hands a repo and workflow file to the agent. The agent calls a fixed sequence of typed tools: lint the workflow YAML for missing caches, pull recent run history and per-step timings to rank candidates, build a patched YAML via `ruamel.yaml` round-trip mode, push the patch to a fork branch, and open a draft PR back to the source repository. Every tool returns a Pydantic model, so the agent reasons over typed fields rather than free text.
 
-## Eval suite
+Validation runs at both ends of the patch. `actionlint` checks the upstream YAML before the patch and the patched YAML after, and a variance gate compares warm timings on the fork before any PR is proposed. When the case does not fit (already cached, restrictive `paths:` filter, noisy timings, or fork CI failure), the agent records a structured decline reason and exits without opening a PR.
 
-**3/3 passing.** Detection AND decline cases graded the same.
+## Quickstart
 
-| Fixture | Expected | Actual | Pass |
-| --- | --- | --- | --- |
-| 01_npm_no_cache.yml | finding | finding | yes |
-| 02_pnpm_no_cache.yml | finding | finding | yes |
-| 03_already_cached.yml | decline | decline | yes |
+```bash
+git clone <repo> && cd slingshot
+uv sync
+export ANTHROPIC_API_KEY=...
+uv run slingshot run owner/repo --workflow .github/workflows/ci.yml
+```
 
-## Limitations
+Other providers: set `SLINGSHOT_MODEL=openai:gpt-4o-mini` (or any PydanticAI-supported `provider:model` string) along with the matching API key. The CLI fails fast with an actionable error if the credential for the selected model is missing.
 
-- **Single-step measurement.** Total wall-clock may shift if other steps depend on the cached output.
-- **`workflow_dispatch:` injection for measurement.** The fork's experiment branch adds a `workflow_dispatch:` trigger to deterministically run the workflow N times. The PR opened upstream contains only the cache change.
-- **Variance gate at 25%.** If the after-runs' relative standard deviation exceeds 25% of the mean, Slingshot declines rather than shipping a noisy claim.
-- **Caching class only.** Slingshot does not optimize Dependency installation, Build steps, Tests, or Workflow structure (StarSling's four other classes).
+## MCP server
 
-## Decline log
+Slingshot ships a read-only MCP server that exposes its scan and timing tools to MCP-aware clients.
 
-(no declines recorded)
+```bash
+uv pip install -e .
+claude mcp add slingshot -- slingshot-mcp
+```
+
+The server exposes two tools: `scan_workflow` (cache findings, triggers, and recent run summaries for a repo) and `explain_step_timings` (per-step durations for a single run). No fork, no patch, no PR.
+
+## Project layout
+
+```
+.
+├── slingshot/         # Package source: CLI, agent, tools, MCP server, models
+├── scripts/           # Helper scripts (parametrized, not repo-specific)
+├── tests/             # Unit and integration tests
+├── evals/             # Eval harness and YAML fixtures
+├── pyproject.toml
+├── LICENSE
+└── README.md
+```
+
+## Configuration
+
+| Variable              | Purpose                                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `SLINGSHOT_MODEL`     | PydanticAI model string, e.g. `anthropic:claude-haiku-4-5`, `openai:gpt-4o-mini`. Defaults to `anthropic:claude-haiku-4-5`. |
+| `ANTHROPIC_API_KEY`   | Required for Anthropic models.                                                                                              |
+| `OPENAI_API_KEY`      | Required for OpenAI models.                                                                                                 |
+| `GROQ_API_KEY`        | Required for Groq models.                                                                                                   |
+| `GEMINI_API_KEY`      | Required for Gemini models.                                                                                                 |
+| `GH_TOKEN`            | Used by the `gh` CLI for GitHub API and fork operations.                                                                    |
+| `SLINGSHOT_DRY_RUN`   | When set, skips opening the upstream PR and emits a compare URL instead.                                                    |
+
+System requirements: Python 3.12+, [`uv`](https://github.com/astral-sh/uv), the [`gh`](https://cli.github.com/) CLI authenticated against your GitHub account, and [`actionlint`](https://github.com/rhysd/actionlint) on `PATH` for pre- and post-patch YAML validation.
+
+## License
+
+MIT. See [`LICENSE`](./LICENSE).

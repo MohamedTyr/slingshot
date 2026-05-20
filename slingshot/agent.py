@@ -28,7 +28,7 @@ DeclineKind = Literal[
 ]
 
 
-DEFAULT_MODEL = os.getenv("SLINGSHOT_MODEL", "groq:llama-3.3-70b-versatile")
+DEFAULT_MODEL = os.getenv("SLINGSHOT_MODEL", "anthropic:claude-haiku-4-5")
 
 SYSTEM_PROMPT = """You are Slingshot, a self-driving CI agent. You deep-scan one GitHub repo's
 GitHub Actions workflow and ship one optimization PR in the Caching class (StarSling's taxonomy:

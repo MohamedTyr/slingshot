@@ -4,29 +4,33 @@ __pycache__/
 build/
 dist/
 wheels/
-*.egg-info
+*.egg-info/
 
 # Virtual env
-.venv
+.venv/
 .python-version
 
 # Editor/IDE
 .vscode/
 .idea/
 
-# Working notes (private)
+# Caches
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+
+# Working notes (private, local-only)
+docs/
 plans/
 CLAUDE.md
 AGENTS.md
 .claude/
 .cursor/
 
-# Generated artifacts
+# Generated artifacts (local-only)
+repros/
 evals/results.json
-repros/*.json
-!repros/.gitkeep
-repros/_*.log
-repros/*.log
+*.log
 README.md.bak
 
 # OS

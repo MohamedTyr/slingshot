@@ -105,7 +105,7 @@ def mock_github(tmp_path, monkeypatch):
 def test_agent_runs_loop_to_verdict(deps, mock_github, monkeypatch):
     """Validate the agent loop wires correctly: tools registered, deps flow through,
     LintReport returned by a tool call, final AgentVerdict structured output."""
-    monkeypatch.setenv("GROQ_API_KEY", "test-dummy")  # provider construction guard
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-dummy")  # provider construction guard
     agent = build_agent()
     # Restrict auto-calls to no-arg-or-int-arg tools. TestModel can't infer
     # repo-specific arguments like CacheFinding without a real LLM.

@@ -77,18 +77,3 @@ def summary_for_prompt(repo: str) -> str:
     )
 
 
-def all_declines() -> list[dict[str, Any]]:
-    declines: list[dict[str, Any]] = []
-    if not REPROS_DIR.exists():
-        return declines
-    for p in REPROS_DIR.glob("*.json"):
-        try:
-            state = json.loads(p.read_text())
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(state, dict) or "observations" not in state:
-            continue
-        for o in state["observations"]:
-            if o["kind"] == "declined":
-                declines.append({"repo": state["repo"], **o})
-    return declines

@@ -89,7 +89,7 @@ def test_diff_is_nonempty():
 
 def test_adds_cache_to_existing_setup_node_with_block():
     """When setup-node already exists in the job without cache, add cache: to its with: block.
-    Matches the sindresorhus/cli-spinners shape."""
+    Matches the shape of a real-world workflow YAML."""
     yaml_text = """\
 name: CI
 on: [push]
