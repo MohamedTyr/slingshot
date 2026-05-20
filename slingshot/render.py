@@ -30,7 +30,12 @@ def _latest_observation(kind: str) -> tuple[str, dict] | None:
         return None
     best: tuple[str, str, dict] | None = None
     for p in sorted(repros_dir.glob("*.json")):
-        state = json.loads(p.read_text())
+        try:
+            state = json.loads(p.read_text())
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(state, dict) or "observations" not in state:
+            continue  # stray measurement file, not a memory log
         for o in state["observations"]:
             if o["kind"] == kind:
                 if best is None or o["ts"] > best[0]:
@@ -49,6 +54,17 @@ def _format_preamble() -> str:
         job = exp_payload.get("bottleneck_job_name", "<job>")
         step = exp_payload.get("bottleneck_step_name", "<step>")
         speedup = exp_payload.get("speedup_factor", 0)
+        # Negative run IDs signal a local-container measurement (no upstream GH run).
+        local_only = any(
+            (rid or 0) < 0
+            for rid in (exp_payload.get("baseline_run_ids") or [])
+        )
+        method = (
+            "Timings measured in a local container, not on GH-hosted ubuntu-latest. "
+            "Speedup ratio is representative; absolute seconds reflect the host network."
+            if local_only else
+            "Timings measured on GH-hosted ubuntu-latest (the same runner the upstream workflow uses)."
+        )
         return PREAMBLE_TEMPLATE.format(
             what_did=(
                 f"Opened a draft PR adding install caching to job `{job}`, "
@@ -59,7 +75,8 @@ def _format_preamble() -> str:
                 "Ranked steps by mean duration across the last 10 successful runs, "
                 "checked the job for any `actions/cache` or `setup-*` with `cache:`, "
                 "patched on a fork branch with `workflow_dispatch:` injection, and "
-                "measured the warm-run median (cold-cache run discarded) vs the upstream baseline."
+                "measured the warm-run median (cold-cache run discarded) vs the baseline. "
+                + method
             ),
         )
     return PREAMBLE_TEMPLATE.format(
@@ -80,7 +97,10 @@ def _format_pr_link() -> str:
 def _format_eval_table() -> str:
     if not EVALS.exists():
         return "## Eval suite\n\n(not run yet)\n"
-    rows = json.loads(EVALS.read_text())
+    try:
+        rows = json.loads(EVALS.read_text())
+    except json.JSONDecodeError:
+        return "## Eval suite\n\n(results file is malformed; rerun `slingshot report`)\n"
     passed = sum(1 for r in rows if r["pass"])
     lines = [
         f"## Eval suite\n\n**{passed}/{len(rows)} passing.** "
