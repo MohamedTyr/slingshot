@@ -24,7 +24,11 @@ class RunSummary(BaseModel):
     head_sha: str
     started_at: datetime
     completed_at: datetime
-    conclusion: Literal["success", "failure", "cancelled", "skipped", "in_progress"] | None
+    # GitHub returns many values here ('success', 'failure', 'cancelled',
+    # 'skipped', 'in_progress', 'queued', 'waiting', 'timed_out', 'neutral',
+    # 'action_required', 'stale', etc.). We accept any string and let
+    # consumers compare against 'success' for the success path.
+    conclusion: str | None
 
 
 class RunHistory(BaseModel):
