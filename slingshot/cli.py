@@ -1,6 +1,5 @@
 """Typer CLI: run (agent loop), show (memory), report (regenerate README)."""
 import asyncio
-import os
 import typer
 
 from slingshot.agent import build_agent, Deps
@@ -23,8 +22,6 @@ def run(
     ),
 ) -> None:
     """Deep-scan REPO's WORKFLOW and ship one Caching-class PR (or decline)."""
-    if model:
-        os.environ["SLINGSHOT_MODEL"] = model
     agent = build_agent(model)
     deps = Deps(repo=repo, workflow_file=f".github/workflows/{workflow}")
 
