@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual env
+.venv
+.python-version
+
+# Editor/IDE
+.vscode/
+.idea/
+
+# Working notes (private)
+plans/
+CLAUDE.md
+AGENTS.md
+.claude/
+.cursor/
+
+# Generated artifacts
+evals/results.json
+repros/_*.log
+README.md.bak
+
+# OS
+.DS_Store
+Thumbs.db
