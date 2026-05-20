@@ -6,15 +6,14 @@ a final structured output.
 """
 import asyncio
 from datetime import datetime, timezone
-from unittest.mock import patch
 
 import pytest
 from pydantic_ai.models.test import TestModel
 
 from slingshot.agent import build_agent, Deps
 from slingshot.models import (
-    LintReport, CacheFinding, RunHistory, RunSummary,
-    JobTiming, StepTiming, PatchProposal, ExperimentResult, PRLink,
+    LintReport, RunHistory, RunSummary,
+    JobTiming, StepTiming, PatchProposal, ExperimentResult,
 )
 
 

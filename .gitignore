@@ -23,7 +23,10 @@ AGENTS.md
 
 # Generated artifacts
 evals/results.json
+repros/*.json
+!repros/.gitkeep
 repros/_*.log
+repros/*.log
 README.md.bak
 
 # OS
