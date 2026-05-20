@@ -36,3 +36,6 @@ README.md.bak
 # OS
 .DS_Store
 Thumbs.db
+
+# Playwright MCP scratch
+.playwright-mcp/
