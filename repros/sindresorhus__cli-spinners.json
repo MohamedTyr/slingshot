@@ -1,0 +1,54 @@
+{
+  "repo": "sindresorhus/cli-spinners",
+  "observations": [
+    {
+      "ts": "2026-05-19T22:58:14.836327+00:00",
+      "kind": "lint",
+      "payload": {
+        "findings": [
+          {
+            "workflow_file": ".github/workflows/main.yml",
+            "job_name": "test",
+            "install_step_index": 2,
+            "install_command": "npm install",
+            "detected_ecosystem": "npm",
+            "bottleneck_mean_s": null,
+            "reason": "Job 'test' runs 'npm' install without a cache action or setup-*/cache key."
+          }
+        ],
+        "actionlint_errors": [],
+        "on_triggers": [
+          "push",
+          "pull_request"
+        ],
+        "has_paths_filter": false
+      }
+    },
+    {
+      "ts": "2026-05-19T22:58:52.706547+00:00",
+      "kind": "fork_ci_failed",
+      "payload": {
+        "detail": "fork_ci_failed: cold run 26130412078 ended with conclusion=failure"
+      }
+    },
+    {
+      "ts": "2026-05-19T22:58:53.691328+00:00",
+      "kind": "declined",
+      "payload": {
+        "kind": "fork_ci_failed",
+        "detail": "cold run 26130412078 ended with conclusion=failure"
+      }
+    },
+    {
+      "ts": "2026-05-19T22:58:54.262723+00:00",
+      "kind": "run_complete",
+      "payload": {
+        "action": "declined",
+        "input_tokens": 14787,
+        "output_tokens": 588,
+        "total_tokens": 15375,
+        "requests": 6
+      }
+    }
+  ]
+}
