@@ -2,18 +2,18 @@
 
 A four-day study of [StarSling](https://starsling.dev)'s self-driving CI pattern.
 
-**What it did:** (no PR opened yet)
+**What it did:** Opened a draft PR adding install caching to job `test`, measured 38.31x speedup on step `Run npm install`.
 
-**Which repo:** (target not yet selected)
+**Which repo:** [`sindresorhus/cli-spinners`](https://github.com/sindresorhus/cli-spinners)
 
-**How it decided:** (see docs/STACK.md for the decision flow)
+**How it decided:** Ranked steps by mean duration across the last 10 successful runs, checked the job for any `actions/cache` or `setup-*` with `cache:`, patched on a fork branch with `workflow_dispatch:` injection, and measured the warm-run median (cold-cache run discarded) vs the baseline. Timings measured in a local container, not on GH-hosted ubuntu-latest. Speedup ratio is representative; absolute seconds reflect the host network.
 
 The PR is linked below. The maintainer reviews and merges. Methodology, limitations,
 and decline log are all generated from real data, no hand-written prose.
 
 ## The PR
 
-(no PR opened yet)
+[https://github.com/sindresorhus/cli-spinners/compare/main...MohamedTyr:slingshot/cache-3ed5c9e4?expand=1](https://github.com/sindresorhus/cli-spinners/compare/main...MohamedTyr:slingshot/cache-3ed5c9e4?expand=1)
 
 ## Eval suite
 

@@ -6,6 +6,8 @@ this heuristic detects the optimization opportunity.
 import json
 import re
 import subprocess
+from typing import Any
+
 from ruamel.yaml import YAML
 
 from slingshot.models import LintReport, CacheFinding
@@ -38,7 +40,7 @@ def actionlint_validate(yaml_text: str) -> list[str]:
     return [f"line {e.get('line')}: {e.get('message')}" for e in errors]
 
 
-def _parse_on_triggers(on_block) -> tuple[list[str], bool, bool]:
+def _parse_on_triggers(on_block: Any) -> tuple[list[str], bool, bool]:
     """Returns (event_names, has_paths_filter, declares_workflow_dispatch)."""
     if on_block is None:
         return [], False, False

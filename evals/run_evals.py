@@ -1,4 +1,4 @@
-"""Eval harness — symmetric grading of findings AND correct declines."""
+"""Eval harness with symmetric grading: findings and correct declines both count."""
 import json
 from pathlib import Path
 from slingshot.tools import lint as lint_tools

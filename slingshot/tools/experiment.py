@@ -157,7 +157,7 @@ def run_fork_experiment(
         _git(repo_dir, "reset", "--hard", f"upstream/{default_branch}")
         _git(repo_dir, "push", "origin", default_branch, "--force")
 
-        # PR branch — cache change only
+        # PR branch : cache change only
         _git(repo_dir, "checkout", "-b", pr_branch)
         (repo_dir / proposal.workflow_file).write_text(proposal.patched_yaml)
         _git(repo_dir, "add", proposal.workflow_file)
@@ -168,7 +168,7 @@ def run_fork_experiment(
         push_sha = _git(repo_dir, "rev-parse", "HEAD").strip()
         _git(repo_dir, "push", "-u", "origin", pr_branch)
 
-        # Experiment branch — cache + workflow_dispatch
+        # Experiment branch : cache + workflow_dispatch
         _git(repo_dir, "checkout", default_branch)
         _git(repo_dir, "checkout", "-b", exp_branch)
         (repo_dir / proposal.workflow_file).write_text(proposal.experiment_yaml)

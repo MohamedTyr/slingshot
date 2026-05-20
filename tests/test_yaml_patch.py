@@ -72,7 +72,7 @@ def test_experiment_yaml_has_workflow_dispatch_but_pr_does_not():
     exp_on = exp.get("on") if exp.get("on") is not None else exp.get(True)
     pr_on = pr.get("on") if pr.get("on") is not None else pr.get(True)
     assert "workflow_dispatch" in exp_on
-    # PR YAML's on: should be unchanged — no workflow_dispatch added
+    # PR YAML's on: should be unchanged : no workflow_dispatch added
     assert "workflow_dispatch" not in (pr_on or {})
 
 

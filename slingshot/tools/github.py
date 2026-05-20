@@ -13,7 +13,7 @@ from slingshot.models import RunHistory, RunSummary, JobTiming, StepTiming
 
 
 # Strict allowlists. Repo and workflow path values may reach us from CLI args,
-# LLM tool calls, or MCP clients — all untrusted boundaries.
+# LLM tool calls, or MCP clients : all untrusted boundaries.
 REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}$")
 REF_RE = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
 WORKFLOW_PATH_RE = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")

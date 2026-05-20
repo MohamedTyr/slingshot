@@ -29,7 +29,7 @@ def load(repo: str) -> dict[str, Any]:
     try:
         return json.loads(p.read_text())
     except json.JSONDecodeError:
-        # Malformed file (interrupted write, manual edit) — start fresh rather
+        # Malformed file (interrupted write, manual edit) : start fresh rather
         # than crashing the agent loop. The replaced file is renamed aside
         # for forensics.
         backup = p.with_suffix(p.suffix + ".corrupt")
