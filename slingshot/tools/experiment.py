@@ -1,5 +1,7 @@
 """Fork experiment macro tool. Uses workflow_dispatch injection on a fork-only branch."""
+import datetime as _dt
 import json
+import logging
 import os
 import shutil
 import statistics
@@ -8,22 +10,17 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from tenacity import retry, stop_after_attempt, wait_exponential
 
 from slingshot.models import ExperimentResult, PatchProposal
 from slingshot.tools.github import (
+    _gh, authenticated_user, validate_repo, validate_ref,
     fork_repo_impl, enable_actions_on_fork_impl,
     get_run_step_timings_impl, list_workflow_runs_impl,
     get_default_branch_impl,
 )
 
 
-@retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=4))
-def _gh(*args: str, timeout: int = 120) -> str:
-    proc = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=timeout)
-    if proc.returncode != 0:
-        raise RuntimeError(f"gh failed: {' '.join(args)} :: {proc.stderr.strip()}")
-    return proc.stdout
+log = logging.getLogger(__name__)
 
 
 def _git(cwd: Path, *args: str, timeout: int = 120) -> str:
@@ -34,7 +31,13 @@ def _git(cwd: Path, *args: str, timeout: int = 120) -> str:
 
 
 def _normalize_job_name(name: str) -> str:
-    """Strip matrix suffix: 'test (20)' -> 'test'. Preserves names without parentheses."""
+    """Strip the matrix suffix from a runtime job name: 'test (20)' -> 'test'.
+
+    Note: this also strips trailing ' (foo)' from any job name that legitimately
+    uses parentheses (e.g. 'build (release)'). We accept that trade-off because
+    matrix expansion is the overwhelmingly common case and the YAML key is what
+    we need to match the lint finding against.
+    """
     if "(" in name:
         return name.split(" (")[0].strip()
     return name
@@ -62,7 +65,9 @@ def _rank_bottleneck(
 
 
 def _watch_run_to_completion(fork: str, run_id: int) -> str:
-    """Block until terminal state. Returns conclusion string."""
+    """Block until terminal state. Returns conclusion string. Never raises;
+    any failure to read the conclusion surfaces as 'unknown', which the
+    caller treats as a non-success terminal state."""
     try:
         subprocess.run(
             ["gh", "run", "watch", str(run_id), "--repo", fork,
@@ -70,11 +75,14 @@ def _watch_run_to_completion(fork: str, run_id: int) -> str:
             timeout=60 * 30, check=False,
         )
     except subprocess.TimeoutExpired:
-        pass  # the conclusion fetch below determines the real terminal state
-    out = subprocess.run(
-        ["gh", "run", "view", str(run_id), "--repo", fork, "--json", "conclusion"],
-        capture_output=True, text=True, timeout=30,
-    ).stdout
+        log.warning("gh run watch timed out for run %s; checking conclusion directly", run_id)
+    try:
+        out = subprocess.run(
+            ["gh", "run", "view", str(run_id), "--repo", fork, "--json", "conclusion"],
+            capture_output=True, text=True, timeout=30, check=False,
+        ).stdout
+    except subprocess.TimeoutExpired:
+        return "unknown"
     try:
         return json.loads(out).get("conclusion") or "unknown"
     except (json.JSONDecodeError, AttributeError):
@@ -83,18 +91,16 @@ def _watch_run_to_completion(fork: str, run_id: int) -> str:
 
 def _trigger_workflow_dispatch(fork: str, workflow_file: str, branch: str) -> int:
     """Trigger via workflow_dispatch and return the new run_id."""
-    import datetime as _dt
-
     wf_name = workflow_file.split("/")[-1]
     # Record trigger timestamp BEFORE firing so we never pick up a stale prior run.
     trigger_ts = _dt.datetime.now(_dt.timezone.utc).isoformat()
-    _gh("workflow", "run", wf_name, "--repo", fork, "--ref", branch)
+    _gh("workflow", "run", wf_name, "--repo", fork, "--ref", branch, timeout=120)
     time.sleep(3)  # initial guard before polling
     for _ in range(20):
         time.sleep(5)
         out = _gh("run", "list", "--repo", fork, "--workflow", wf_name,
                   "--branch", branch, "--limit", "10",
-                  "--json", "databaseId,event,status,createdAt")
+                  "--json", "databaseId,event,status,createdAt", timeout=120)
         rows = json.loads(out)
         dispatched = [
             r for r in rows
@@ -110,9 +116,17 @@ def _trigger_workflow_dispatch(fork: str, workflow_file: str, branch: str) -> in
 def run_fork_experiment(
     repo: str, proposal: PatchProposal, n_warm_runs: int = 3,
 ) -> ExperimentResult:
+    validate_repo(repo)
     fork = fork_repo_impl(repo)
+    # Force-push guard: the fork must belong to the authenticated user. If
+    # fork_repo_impl ever returned the wrong path (compromised API, race), we
+    # refuse to push rather than overwriting unrelated work.
+    me = authenticated_user()
+    if not fork.startswith(f"{me}/"):
+        raise RuntimeError(f"fork ownership guard tripped: {fork!r} does not belong to {me!r}")
     enable_actions_on_fork_impl(fork)
     default_branch = get_default_branch_impl(repo)
+    validate_ref(default_branch)
 
     job_name, step_name, baseline_run_ids, baseline_mean = _rank_bottleneck(
         repo, proposal.workflow_file, n_runs=10,
@@ -121,6 +135,8 @@ def run_fork_experiment(
     suffix = uuid.uuid4().hex[:8]
     pr_branch = f"slingshot/cache-{suffix}"
     exp_branch = f"slingshot/experiment-{suffix}"
+    # Initialize before the try so a finally-only path can never NameError.
+    push_sha = ""
 
     base = os.environ.get("SLINGSHOT_CLONE_BASE")
     parent = Path(base) if base else Path(tempfile.mkdtemp(prefix="slingshot-exp-"))
@@ -197,10 +213,15 @@ def run_fork_experiment(
         raise RuntimeError(f"step '{step_name}' not found in fork warm runs")
 
     after_median = statistics.median(after_durations)
-    rel_stdev = (
-        statistics.pstdev(after_durations) / max(statistics.fmean(after_durations), 1e-6)
-        if len(after_durations) >= 2 else 1.0
-    )
+    # Single-sample case: a single observation has zero spread by definition,
+    # so the variance gate must not fire defensively when only one matrix
+    # entry produced a timing.
+    if len(after_durations) == 1:
+        rel_stdev = 0.0
+    else:
+        rel_stdev = statistics.pstdev(after_durations) / max(
+            statistics.fmean(after_durations), 1e-6
+        )
     variance_ok = rel_stdev < 0.25
 
     return ExperimentResult(
