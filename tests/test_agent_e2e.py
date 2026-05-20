@@ -97,7 +97,9 @@ def mock_github(tmp_path, monkeypatch):
     monkeypatch.setattr("slingshot.tools.github.list_workflow_runs_impl", fake_list_runs)
     monkeypatch.setattr("slingshot.tools.github.get_run_step_timings_impl", fake_step_timings)
     monkeypatch.setattr("slingshot.tools.experiment.run_fork_experiment", fake_run_fork)
-    monkeypatch.setattr("subprocess.run", fake_pr_create)
+    # Scope the subprocess patch to slingshot.agent so other tools' subprocess
+    # calls during the test are not silently replaced.
+    monkeypatch.setattr("slingshot.agent.subprocess.run", fake_pr_create)
     yield
 
 
