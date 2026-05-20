@@ -1,0 +1,5 @@
+[
+  {"file": "01_npm_no_cache.yml",   "expected_kind": "finding", "job_name": "build", "ecosystem": "npm"},
+  {"file": "02_pnpm_no_cache.yml",  "expected_kind": "finding", "job_name": "ci",    "ecosystem": "pnpm"},
+  {"file": "03_already_cached.yml", "expected_kind": "decline"}
+]
