@@ -2,6 +2,7 @@
 import os
 import subprocess
 from dataclasses import dataclass
+from typing import Literal
 
 from pydantic_ai import Agent, RunContext, ModelRetry
 
@@ -14,6 +15,17 @@ from slingshot.tools import lint as lint_tools
 from slingshot.tools import yaml_patch as yaml_tools
 from slingshot.tools import experiment as exp_tools
 from slingshot import memory
+
+# Sanity caps on LLM-generated PR title/body so a runaway model can't push a
+# multi-megabyte body through gh pr create.
+_MAX_TITLE_LEN = 200
+_MAX_BODY_LEN = 64_000
+
+DeclineKind = Literal[
+    "already_cached", "high_variance", "fork_ci_failed",
+    "unfamiliar_shape", "budget_exceeded", "actionlint_errors",
+    "paths_filter_restrictive", "no_compatible_trigger",
+]
 
 
 DEFAULT_MODEL = os.getenv("SLINGSHOT_MODEL", "groq:llama-3.3-70b-versatile")
@@ -147,10 +159,15 @@ def build_agent(model: str | None = None) -> Agent:
             result = exp_tools.run_fork_experiment(ctx.deps.repo, proposal, n_warm_runs=3)
         except RuntimeError as e:
             msg = str(e)
+            kind: DeclineKind
             if "fork_ci_failed" in msg:
-                memory.append(ctx.deps.repo, "fork_ci_failed", {"detail": msg})
-                raise ModelRetry(f"{msg}. Decline with kind='fork_ci_failed'.")
-            raise
+                kind = "fork_ci_failed"
+            elif "no step timings retrieved" in msg or "not found in fork warm runs" in msg:
+                kind = "unfamiliar_shape"
+            else:
+                kind = "fork_ci_failed"  # any other runtime failure during the experiment
+            memory.append(ctx.deps.repo, kind, {"detail": msg})
+            raise ModelRetry(f"{msg}. Decline with kind='{kind}'.")
         memory.append(ctx.deps.repo, "experiment", result.model_dump(mode="json"))
         if not result.variance_ok:
             raise ModelRetry(
@@ -164,10 +181,19 @@ def build_agent(model: str | None = None) -> Agent:
         ctx: RunContext[Deps], proposal: PatchProposal, experiment: ExperimentResult,
         pr_title: str, pr_body: str,
     ) -> PRLink:
+        # Length caps on LLM-generated content.
+        if len(pr_title) > _MAX_TITLE_LEN:
+            raise ModelRetry(
+                f"pr_title is {len(pr_title)} chars; cap is {_MAX_TITLE_LEN}. Shorten it."
+            )
+        if len(pr_body) > _MAX_BODY_LEN:
+            raise ModelRetry(
+                f"pr_body is {len(pr_body)} chars; cap is {_MAX_BODY_LEN}. Trim it."
+            )
+        fork_user = experiment.fork_repo.split("/")[0]
         # Dry-run mode skips the actual upstream PR open. The pr_branch is already
         # pushed to the fork, so the maintainer can be opened against it manually.
         if os.environ.get("SLINGSHOT_DRY_RUN"):
-            fork_user = experiment.fork_repo.split("/")[0]
             placeholder_url = f"https://github.com/{ctx.deps.repo}/compare/main...{fork_user}:{experiment.pr_branch}?expand=1"
             link = PRLink(url=placeholder_url, number=0, fork_repo=experiment.fork_repo)
             memory.append(ctx.deps.repo, "pr_dry_run", {
@@ -176,7 +202,6 @@ def build_agent(model: str | None = None) -> Agent:
                 "body": pr_body,
             })
             return link
-        fork_user = experiment.fork_repo.split("/")[0]
         proc = subprocess.run(
             ["gh", "pr", "create", "--draft",
              "--repo", ctx.deps.repo,
@@ -187,13 +212,20 @@ def build_agent(model: str | None = None) -> Agent:
         if proc.returncode != 0:
             raise ModelRetry(f"gh pr create failed: {proc.stderr.strip()}")
         url = proc.stdout.strip().splitlines()[-1]
-        number = int(url.rstrip("/").split("/")[-1])
+        try:
+            number = int(url.rstrip("/").split("/")[-1])
+        except ValueError as e:
+            raise ModelRetry(f"could not parse PR number from gh output: {url!r}: {e}")
+        if number <= 0:
+            raise ModelRetry(f"refusing PR number {number}; live mode requires a real PR")
         link = PRLink(url=url, number=number, fork_repo=experiment.fork_repo)
         memory.append(ctx.deps.repo, "pr_opened", link.model_dump())
         return link
 
     @agent.tool
-    async def record_decline(ctx: RunContext[Deps], kind: str, detail: str) -> None:
+    async def record_decline(
+        ctx: RunContext[Deps], kind: DeclineKind, detail: str,
+    ) -> None:
         memory.append(ctx.deps.repo, "declined", {"kind": kind, "detail": detail})
 
     return agent
